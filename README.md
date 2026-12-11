@@ -92,6 +92,24 @@ Paths in the server and client columns are relative to `server/src/` and `client
 
 Developer 3 uses the credential and invitation fields in the users table. Coordinate schema changes with Developer 2 so the team has one users migration. Each developer applies the same scripts in order to their own local PostgreSQL database through pgAdmin.
 
+#### Shared `users` fields
+
+Use these PostgreSQL column names in migrations and queries.
+
+| Column | PostgreSQL type | Rule |
+| --- | --- | --- |
+| `id` | `INTEGER` | Generated identity and primary key. |
+| `name` | `VARCHAR(150)` | Required display name. |
+| `email` | `VARCHAR(255)` | Required and unique. Trim and lowercase before storage or lookup. |
+| `password_hash` | `TEXT` | Required bcrypt hash of the current temporary or permanent password. Server-only. |
+| `role` | `VARCHAR(20)` | Required. Allowed values are `ADMIN`, `HR`, and `EMPLOYEE`. |
+| `is_active` | `BOOLEAN` | Required. Defaults to `TRUE`. |
+| `must_change_password` | `BOOLEAN` | Required. Defaults to `TRUE` for invited users. Set to `TRUE` on temporary-password reset. |
+| `temporary_password_expires_at` | `TIMESTAMPTZ` | Expiry of the current temporary password. Clear to `NULL` after setting a permanent password. |
+| `invitation_status` | `VARCHAR(20)` | Required. Defaults to `PENDING`. Record `SENT` when the email provider accepts the invitation or `FAILED` when sending fails. |
+| `created_at` | `TIMESTAMPTZ` | Defaults to `NOW()` on insert. |
+| `updated_at` | `TIMESTAMPTZ` | Defaults to `NOW()` on insert. Refresh on account updates. |
+
 ### API contract
 
 | Owner | Access | Planned endpoints |
@@ -102,12 +120,54 @@ Developer 3 uses the credential and invitation fields in the users table. Coordi
 | Developer 3 | Authenticated user | `PATCH /api/auth/password` |
 | Developer 3 | Admin | `POST /api/users/:id/reset-password`, `POST /api/users/:id/resend-invite` |
 
+#### Login and first-password setup
+
+For a successful `POST /api/auth/login`, Express establishes the session and returns HTTP `200 OK`. The JSON field `user.mustChangePassword` is the boolean value of `users.must_change_password`. Example for an invited employee signing in with a valid temporary password:
+
+```json
+{
+  "user": {
+    "id": 42,
+    "name": "Alex Shah",
+    "email": "alex.shah@example.com",
+    "role": "EMPLOYEE",
+    "mustChangePassword": true
+  }
+}
+```
+
+- **True.** React opens the first-password screen. The server allows session lookup, logout, and `POST /api/auth/first-password`. Other protected feature endpoints return HTTP `403` with `error.code` set to `PASSWORD_CHANGE_REQUIRED`.
+- **False.** React opens the role’s home screen. After a successful first-password change, the server clears the flag and expiry, and the client refreshes the user through `GET /api/auth/me`. This endpoint uses the same `user` object shape on page reload.
+- **Expired temporary password.** Login returns HTTP `403` with `error.code` set to `TEMPORARY_PASSWORD_EXPIRED`. First-password setup requires a valid restricted session.
+
+#### Account created but invitation email failed
+
+For `POST /api/users`, save the account with `invitation_status = 'PENDING'` before attempting email delivery. If the account was created and sending fails, keep its ID, persist `invitation_status = 'FAILED'`, and return HTTP `201 Created` with this response shape:
+
+```json
+{
+  "user": {
+    "id": 42,
+    "name": "Alex Shah",
+    "email": "alex.shah@example.com",
+    "role": "EMPLOYEE",
+    "invitationStatus": "FAILED"
+  },
+  "warning": {
+    "code": "INVITATION_EMAIL_FAILED",
+    "message": "Account created. The invitation email could not be sent."
+  }
+}
+```
+
+The Admin screen shows the saved user and the warning. Its **Resend invitation** action calls `POST /api/users/42/resend-invite` for this example. Repeating account creation with the same email returns HTTP `409`. The temporary password and its hash stay out of API responses.
+
 ### Shared files and handoffs
 
 - **Developer 1** owns Express startup and route registration in `server/src/server.js` and `server/src/app.js`, shared error handling in `server/src/middleware/error.middleware.js`, and the client request helper in `client/src/api/api.js`. Developers 2 and 3 use Developer 1’s authentication, role, first-login, and session-revocation functions.
 - **Developer 2** owns the shared PostgreSQL connection in the planned `server/src/config/db.js` and the React page routing in the planned `client/src/App.jsx`. Keep `DATABASE_URL` as the connection setting used by the existing scaffold.
 - **Developer 3** owns `server/.env.example` and this README. Document session and email settings here as they are agreed. The company email provider is pending confirmation. Developer 3 supplies password verification to Developer 1 and temporary-password generation, hashing, and invitation delivery to Developer 2.
-- **All three** agree on request and response formats, including the first-login flag and the result returned when account creation succeeds but invitation delivery fails. Use seeded users and test-only substitutes for unfinished dependencies during parallel work.
+- **All three** use the field names and response examples above for client integration and API tests. Use seeded users and test-only substitutes for unfinished dependencies during parallel work.
 
 ## Later modules — proposed survey and results-publication rules
 
