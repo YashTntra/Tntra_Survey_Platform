@@ -23,9 +23,11 @@ export function createSessionMiddleware({ pool, secret, secure = false }) {
   })
 }
 
-export async function revokeUserSessions(db, userId) {
+export async function revokeUserSessions(db, userId, keepSessionId = null) {
   await db.query(
-    `DELETE FROM user_sessions WHERE sess ->> 'userId' = $1`,
-    [String(userId)]
+    `DELETE FROM user_sessions
+     WHERE sess ->> 'userId' = $1
+       AND ($2::text IS NULL OR sid <> $2::text)`,
+    [String(userId), keepSessionId]
   )
 }
