@@ -1,5 +1,7 @@
 import pg from 'pg'
 import { createApp } from './app.js'
+import { createSessionMiddleware } from './config/session.js'
+import { verifyPassword } from './utils/password.js'
 
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
@@ -10,7 +12,12 @@ pool.on('error', () => {
   console.error('Idle database connection failed')
 })
 
-const app = createApp({ pool })
+const sessionMiddleware = createSessionMiddleware({
+  pool,
+  secret: process.env.SESSION_SECRET
+})
+
+const app = createApp({ pool, sessionMiddleware, verifyPassword })
 const port = Number(process.env.PORT ?? 3000)
 
 app.listen(port, 'localhost', () => {
