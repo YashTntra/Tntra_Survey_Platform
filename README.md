@@ -1,6 +1,6 @@
 # Tntra Pulse
 
-Tntra Pulse is the Tntra Survey platform for employee surveys and employee Net Promoter Score (eNPS). This guide covers developer onboarding, the common setup checklist, and the survey rules for team confirmation. Use synthetic data for local development.
+Tntra Pulse is the Tntra Survey platform for employee surveys and employee Net Promoter Score (eNPS). All three developers will deliver Module 01 (Authentication and User Management) together before moving on to surveys. The plan below assigns each developer a feature from PostgreSQL through Express to React. Use synthetic data for local development.
 
 ## Prerequisites
 
@@ -11,7 +11,7 @@ Tntra Pulse is the Tntra Survey platform for employee surveys and employee Net P
 
 ## Set up your checkout
 
-Once the first push is complete, clone the shared repository and install the locked dependencies. If you already have a checkout, run the install from its root.
+Clone the shared repository and install the locked dependencies. If you already have a checkout, run the install from its root.
 
 ```sh
 git clone https://github.com/YashTntra/Tntra_Survey_Platform.git
@@ -32,6 +32,7 @@ DATABASE_URL=postgresql://tntra_pulse:YOUR_LOCAL_PASSWORD@127.0.0.1:5432/tntra_p
 ```
 
 The readiness endpoint checks connectivity with `SELECT 1`. Feature migrations are planned in the order documented below.
+
 ### Start and verify the app
 
 From the repository root, start each command in its own terminal.
@@ -64,20 +65,51 @@ For each developer's setup confirmation, record the developer name or role, the 
 - [x] Clean dependency install, frontend build, and backend smoke test verified on the original workstation
 - [x] API readiness verified through the Vite proxy with a live PostgreSQL connection during initial setup
 - [ ] Verify readiness against the local PostgreSQL database configured through pgAdmin
-- [ ] Publish to the shared GitHub repository and collect setup confirmations from all three developers
+- [ ] Collect setup confirmations from all three developers using the shared checkout
 - [ ] Confirm the proposed survey and results-publication rules with the team
 
-## Module ownership
+## Module 01 — Authentication and user management
 
-| Developer | Owns | Feature branch |
+The folders named below are relative to the repository root. The current scaffold starts Express in `server/src/server.js`, configures the application in `server/src/app.js`, and starts React in `client/src/main.jsx`. The feature files and SQL scripts below are planned additions. Each Express feature has a route file with request handling and parameterized SQL. Features share the PostgreSQL connection, middleware, and reusable password and email functions.
+
+### Who builds what
+
+Paths in the server and client columns are relative to `server/src/` and `client/src/`. Each developer owns the API, its tests, and the corresponding screens.
+
+| Developer and proposed branch | Server responsibilities | Client responsibilities |
 | --- | --- | --- |
-| 1 | Invited accounts, authentication, and role checks | `feature/identity` |
-| 2 | Survey questions and draft, publish, close, and reopen operations | `feature/survey-engine` |
-| 3 | Submissions, HR response review, and aggregate analytics | `feature/responses-analytics` |
+| **1 · Authentication and security** · `feature/module-01-authentication` | Own `routes/auth.routes.js`, `config/session.js`, and authentication, role, and first-login middleware. Implement login, logout, current user, PostgreSQL-backed sessions, active-account checks, session revocation, login rate limiting, and CSRF protection. Test in `server/test/auth.test.js`. | Own `pages/Login.jsx`, `context/AuthContext.jsx`, `components/ProtectedRoute.jsx`, `components/Navbar.jsx`, and `api/auth.api.js`. Route first-login users to password setup. |
+| **2 · User management** · `feature/module-01-user-management` | Own `routes/users.routes.js`. Build Admin-only create, list, retrieve, edit, and activate/deactivate operations. Normalize email, reject duplicates, and allow Admins to assign HR or Employee roles. Coordinate invitations with Developer 3 and session revocation with Developer 1. Test in `server/test/users.test.js`. | Own `pages/UserManagement.jsx`, `pages/UserForm.jsx`, and `api/users.api.js`. Build the searchable user list, account form, and role and status controls. |
+| **3 · Passwords and invitations** · `feature/module-01-password-invitations` | Own `routes/password.routes.js`, `utils/password.js`, and `utils/email.js`. Generate expiring temporary passwords, hash and verify passwords with bcrypt, deliver invitations, handle resends and delivery failures, and implement first-login change, self-service change, and Admin reset. Test in `server/test/password.test.js`. | Own `pages/FirstLogin.jsx`, `pages/Profile.jsx`, and `api/password.api.js`. Validate new-password confirmation and integrate the password and invitation actions with the other developers’ screens. |
 
-Use routes → controllers → services → repositories for backend modules. Mount endpoints under `/api` and use the roles `admin`, `hr`, and `employee`. Developer 1 supplies authentication and role middleware. Developer 2 supplies survey state and question validation. Developer 3 uses those contracts to validate submissions and compute eNPS. Coordinate shared test fixtures and route contracts before implementing modules. Run the tests and build before opening a PR, and coordinate a demo and peer review before merging.
+### Database migrations and seeds
 
-## Proposed survey and results-publication rules
+| Run order | Planned SQL file | Owner | Purpose |
+| --- | --- | --- | --- |
+| 1 | `database/migrations/001_create_users.sql` | **Developer 2**, reviewed by all three | Define the user ID, name, unique normalized email, password hash, role, active flag, first-login flag, temporary-password expiry, invitation status, and timestamps. Use role values `ADMIN`, `HR`, and `EMPLOYEE` consistently across SQL, API, and client. |
+| 2 | `database/migrations/002_create_sessions.sql` | **Developer 1** | Create the session table expected by the PostgreSQL session store used with Express. |
+| After migrations, for local development | `database/seeds/001_seed_users.sql` | **Developer 2** | Supply fictional accounts for testing login, permissions, and password flows on each developer’s local database. |
+
+Developer 3 uses the credential and invitation fields in the users table. Coordinate schema changes with Developer 2 so the team has one users migration. Each developer applies the same scripts in order to their own local PostgreSQL database through pgAdmin.
+
+### API contract
+
+| Owner | Access | Planned endpoints |
+| --- | --- | --- |
+| Developer 1 | Login with credentials, then use the current session | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` |
+| Developer 2 | Admin | `POST /api/users`, `GET /api/users`, `GET /api/users/:id`, `PATCH /api/users/:id`, `PATCH /api/users/:id/status` |
+| Developer 3 | Restricted first-login session | `POST /api/auth/first-password` |
+| Developer 3 | Authenticated user | `PATCH /api/auth/password` |
+| Developer 3 | Admin | `POST /api/users/:id/reset-password`, `POST /api/users/:id/resend-invite` |
+
+### Shared files and handoffs
+
+- **Developer 1** owns Express startup and route registration in `server/src/server.js` and `server/src/app.js`, shared error handling in `server/src/middleware/error.middleware.js`, and the client request helper in `client/src/api/api.js`. Developers 2 and 3 use Developer 1’s authentication, role, first-login, and session-revocation functions.
+- **Developer 2** owns the shared PostgreSQL connection in the planned `server/src/config/db.js` and the React page routing in the planned `client/src/App.jsx`. Keep `DATABASE_URL` as the connection setting used by the existing scaffold.
+- **Developer 3** owns `server/.env.example` and this README. Document session and email settings here as they are agreed. The company email provider is pending confirmation. Developer 3 supplies password verification to Developer 1 and temporary-password generation, hashing, and invitation delivery to Developer 2.
+- **All three** agree on request and response formats, including the first-login flag and the result returned when account creation succeeds but invitation delivery fails. Use seeded users and test-only substitutes for unfinished dependencies during parallel work.
+
+## Later modules — proposed survey and results-publication rules
 
 - **Access.** Admins manage invited accounts and access. HR builds and publishes surveys, closes or reopens them, reviews anonymous responses, and publishes aggregate results. Employees submit to eligible surveys and can view published aggregates.
 - **Participation and anonymity.** Each employee can submit once per survey. Enforce uniqueness on `(user_id, survey_id)` in `participation`. Store participation, the response, and its answers in a single transaction. Response records carry no user ID, and HR response views omit account identities.
@@ -86,12 +118,10 @@ Use routes → controllers → services → repositories for backend modules. Mo
 
 Record who confirmed these rules and any changes the team agreed to before marking the checklist item complete.
 
-## Proposed API contract
+### Proposed survey endpoints
 
 | Role | Endpoints | Developer |
 | --- | --- | --- |
-| Invited user | `POST /api/auth/login` | 1 |
-| Admin | `GET /api/users`, `POST /api/users`, `PATCH /api/users/:id` | 1 |
 | HR | `POST /api/surveys`, `PATCH /api/surveys/:id`, `PUT /api/surveys/:id/questions` | 2 |
 | HR | `POST /api/surveys/:id/publish`, `POST /api/surveys/:id/close`, `POST /api/surveys/:id/reopen` | 2 |
 | Employee, HR | `GET /api/surveys`, `GET /api/surveys/:id`, scoped by role | 2 |
@@ -101,15 +131,3 @@ Record who confirmed these rules and any changes the team agreed to before marki
 | Employee | `GET /api/surveys/:id/results`, `GET /api/results/trends` | 3 |
 
 Use JSON errors shaped as `{"error":{"code":"...","message":"..."}}`. Use 400 for invalid input, 401 for missing or invalid authentication, 403 for insufficient role, 404 for a missing resource or one hidden from the caller, and 409 for duplicate submissions or incompatible lifecycle changes.
-
-## Migration order
-
-Place SQL migrations under `database/migrations/` as the feature modules are implemented.
-
-| Planned file | Owner | Tables |
-| --- | --- | --- |
-| `001_users.sql` | Developer 1 | `users` |
-| `002_surveys.sql` | Developer 2 | `surveys`, `questions` |
-| `003_responses.sql` | Developer 3 | `participation`, `responses`, `answers` |
-
-Test migrations in numeric order on a clean local database with synthetic fixtures. Add a new migration for changes after merging.
